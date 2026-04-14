@@ -1,0 +1,19 @@
+{
+  "maxPages": 50,
+  "concurrency": 5,
+  "delayMs": 200,
+  "timeout": 15000,
+  "depth": 2,
+  "weights": {
+    "discovery": 25,
+    "content-structure": 20,
+    "token-economics": 20,
+    "capability-signaling": 15,
+    "analytics-readiness": 10,
+    "ux-bridge": 10
+  },
+  "thresholds": {
+    "maxPageTokens": 30000,
+    "targetAverageTokens": 8000
+  }
+}

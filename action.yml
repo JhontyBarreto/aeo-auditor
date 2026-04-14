@@ -1,0 +1,103 @@
+name: 'AEO Audit'
+description: 'Audit your website for AI agent readiness (Agentic Engine Optimization)'
+branding:
+  icon: 'search'
+  color: 'green'
+
+inputs:
+  url:
+    description: 'URL to audit'
+    required: true
+  max-pages:
+    description: 'Maximum pages to crawl'
+    required: false
+    default: '50'
+  depth:
+    description: 'Crawl depth'
+    required: false
+    default: '2'
+  threshold:
+    description: 'Minimum passing score (0-100). Fails the step if score is below this.'
+    required: false
+    default: '50'
+  output:
+    description: 'Output format: console, json, html'
+    required: false
+    default: 'console'
+  generate-fixes:
+    description: 'Generate fix files (llms.txt, skill.md, etc.)'
+    required: false
+    default: 'false'
+
+outputs:
+  score:
+    description: 'Overall AEO score (0-100)'
+  grade:
+    description: 'Letter grade (A+ through F)'
+  report-path:
+    description: 'Path to generated report file (if output is json or html)'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '20'
+
+    - name: Install AEO Auditor
+      shell: bash
+      run: npm install -g aeo-auditor
+
+    - name: Run AEO Audit
+      id: audit
+      shell: bash
+      run: |
+        ARGS="${{ inputs.url }}"
+        ARGS="$ARGS -m ${{ inputs.max-pages }}"
+        ARGS="$ARGS -d ${{ inputs.depth }}"
+
+        if [ "${{ inputs.output }}" = "json" ]; then
+          ARGS="$ARGS -o json -f aeo-report.json"
+        elif [ "${{ inputs.output }}" = "html" ]; then
+          ARGS="$ARGS -o html -f aeo-report.html"
+        fi
+
+        if [ "${{ inputs.generate-fixes }}" = "true" ]; then
+          ARGS="$ARGS --generate-fixes"
+        fi
+
+        # Run audit and capture output
+        set +e
+        OUTPUT=$(aeo-audit $ARGS 2>&1)
+        EXIT_CODE=$?
+        set -e
+
+        echo "$OUTPUT"
+
+        # Extract score from JSON output or parse from console
+        if [ "${{ inputs.output }}" = "json" ] && [ -f aeo-report.json ]; then
+          SCORE=$(node -e "const r=JSON.parse(require('fs').readFileSync('aeo-report.json','utf8')); console.log(r.overallScore)")
+          GRADE=$(node -e "const r=JSON.parse(require('fs').readFileSync('aeo-report.json','utf8')); console.log(r.grade)")
+        else
+          # Run a quick JSON audit to get the score
+          SCORE_JSON=$(aeo-audit ${{ inputs.url }} -m ${{ inputs.max-pages }} -d ${{ inputs.depth }} -o json 2>/dev/null || echo '{"overallScore":0,"grade":"F"}')
+          SCORE=$(echo "$SCORE_JSON" | node -e "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{try{const j=JSON.parse(d);console.log(j.overallScore)}catch{console.log(0)}})")
+          GRADE=$(echo "$SCORE_JSON" | node -e "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{try{const j=JSON.parse(d);console.log(j.grade)}catch{console.log('F')}})")
+        fi
+
+        echo "score=$SCORE" >> $GITHUB_OUTPUT
+        echo "grade=$GRADE" >> $GITHUB_OUTPUT
+
+        if [ "${{ inputs.output }}" = "json" ]; then
+          echo "report-path=aeo-report.json" >> $GITHUB_OUTPUT
+        elif [ "${{ inputs.output }}" = "html" ]; then
+          echo "report-path=aeo-report.html" >> $GITHUB_OUTPUT
+        fi
+
+        # Check against threshold
+        THRESHOLD=${{ inputs.threshold }}
+        if [ "$SCORE" -lt "$THRESHOLD" ]; then
+          echo "::error::AEO score ($SCORE) is below threshold ($THRESHOLD)"
+          exit 1
+        fi

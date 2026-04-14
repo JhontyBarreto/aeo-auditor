@@ -1,0 +1,14 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.DS_Store
+coverage/
+aeo-report.html
+aeo-report.json
+seoengico-*.html
+.aeo-history.json
+.env
+llms.txt
+skill.md
+token-meta-snippet.html
+robots-txt-fix.txt
